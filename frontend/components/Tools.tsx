@@ -1,3 +1,4 @@
+import { DownloadPDF } from "./Documents";
 import { LiquidButton } from "./Motion";
 import { useState, useEffect } from "react";
 import { Settings2, Printer, Copy } from "lucide-react";
@@ -208,7 +209,7 @@ export function Prep({ job, resume }: { job: Job; resume: string }) {
           : "Review all claims before sending."}{" "}
         {job.demo
           ? "Demo templates"
-          : "The job and resume will be sent to OpenAI."}
+          : "The job and resume will be sent to the configured AI provider."}
       </p>
       <LiquidButton
         className="primary"
@@ -265,10 +266,18 @@ export function ExportResume({ job, resume }: { job: Job; resume: string }) {
   const [selected, set] = useState<number[]>([]);
   const bullets = job.results.tailor!.bullets;
   const approved = bullets.filter((_, i) => selected.includes(i));
-  const raw = resume.trim();
+  const raw = job.results.sample_resume ? "" : resume.trim();
   return (
     <>
-      <p>Approve each bullet to include it in your export.</p>
+      <DownloadPDF
+        job={job}
+        resume={raw}
+        bullets={approved.length ? approved : bullets}
+      />
+      <p className="text-xs text-slate-400 mb-2">
+        The PDF includes all tailored bullets unless you select a subset. Review
+        claims before sending.
+      </p>
       {job.results.audit?.unverified_claims.length ? (
         <p role="alert">QA flagged claims. Verify them before approving.</p>
       ) : null}
@@ -290,7 +299,8 @@ export function ExportResume({ job, resume }: { job: Job; resume: string }) {
       ))}
       {!raw && (
         <p className="text-xs">
-          Paste your base resume above to enable export.
+          Only tailored highlights are available. Use your own CV and rerun to
+          export a full resume.
         </p>
       )}
       <LiquidButton

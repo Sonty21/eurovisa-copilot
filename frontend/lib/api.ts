@@ -20,6 +20,8 @@ export type Step = {
   status: "started" | "completed" | "failed" | "cancelled";
 };
 export type Job = {
+  signals: Signals;
+  sample: boolean;
   days_in_stage: number;
   follow_up_due: boolean;
   stage_updated_at: string;
@@ -32,6 +34,7 @@ export type Job = {
   description: string;
   trace: Step[];
   results: {
+    sample_resume?: boolean;
     ats_source?: "demo" | "fallback" | "live";
     scout: {
       title: string;
@@ -63,7 +66,11 @@ export type Job = {
     audit?: { unverified_claims: string[] };
   };
 };
-export type Config = { default_demo: boolean; live_available: boolean };
+export type Config = {
+  provider: string;
+  default_demo: boolean;
+  live_available: boolean;
+};
 const root =
   (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(
     /\/$/,
@@ -209,6 +216,7 @@ export type Company = {
   last_synced_at: string | null;
 };
 export type Role = {
+  signals?: Signals;
   company_id: number;
   title: string;
   country: string;
@@ -244,4 +252,50 @@ export const extra = {
       "/analytics/rejection-insights?demo=" + demo,
       "POST",
     ),
+};
+
+export type Turn = { role: "user" | "assistant"; content: string };
+export const career = {
+  samples: (demo: boolean, action: "clear" | "reset") =>
+    json<Job[]>("/samples/" + action + "?demo=" + demo, "POST"),
+  openings: (id: number) => json<Role[]>("/watchlist/" + id + "/openings"),
+  chat: (
+    demo: boolean,
+    messages: Turn[],
+    job_id: number | undefined,
+    resume: string,
+  ) =>
+    json<{ answer: string }>("/copilot?demo=" + demo, "POST", {
+      messages: messages.slice(-12),
+      job_id,
+      resume,
+    }),
+};
+
+export type Signals = {
+  licensed: boolean;
+  register: string;
+  possible: string | null;
+  wording: "yes" | "no" | "unknown";
+  quote: string;
+};
+export type Profile = { titles: string[]; skills: string[]; seniority: string };
+export type Parsed = { method: string; profile: Profile };
+export type Vacancy = Role & { company: string; provider: string };
+export type Listing = Vacancy & {
+  signals: Signals;
+  match: null | { score: number; matched: string[]; missing: string[] };
+};
+export const discovery = {
+  profile: (resume: string, demo: boolean) =>
+    json<Parsed>("/cv-profile?demo=" + demo, "POST", { resume }),
+  search: (q: string, country: string, refresh: boolean, profile?: Profile) =>
+    json<{ jobs: Listing[]; unavailable: string[] }>(
+      "/jobs/live-search?" +
+        new URLSearchParams({ q, country, refresh: String(refresh) }),
+      "POST",
+      profile,
+    ),
+  save: (demo: boolean, role: Vacancy) =>
+    json<Job>("/jobs/live-import?demo=" + demo, "POST", role),
 };

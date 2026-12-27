@@ -1,14 +1,15 @@
 import asyncio
 import re
+from html import unescape
 from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
-from bs4 import BeautifulSoup
 from pydantic import Field
 from sqlalchemy import select
 
 from .agents import SKILLS, contains
+from .evidence import country_of
 from .models import Schema, Scout, Text, WatchlistCompany, now
 
 
@@ -69,26 +70,15 @@ def public(row):
     }
 
 
-def country_of(location):
-    for code, pattern in [
-        (
-            "UK",
-            "UK|United Kingdom|England|Scotland|Wales|Northern Ireland|London|Bristol|Manchester|Edinburgh|Leeds|Belfast|Glasgow|Birmingham|Cambridge, UK",
-        ),
-        (
-            "NL",
-            "Netherlands|Nederland|NL|Amsterdam|Rotterdam|Eindhoven|Utrecht|Den Haag|The Hague|Delft|Groningen",
-        ),
-    ]:
-        if re.search(r"\b(" + pattern + r")\b", location, re.I) and not re.search(
-            r"London, (Ontario|ON|Canada)", location, re.I
-        ):
-            return code
-
-
 def safe_url(url):
     parsed = urlsplit(url or "")
     return bool(parsed.scheme == "https" and parsed.hostname and not parsed.username)
+
+
+def plain_text(markup):
+    # Rendered as escaped plain text, never inserted as HTML.
+    html = unescape(str(markup)[:100000])
+    return unescape(re.sub(r"<[^<>]{1,3000}>", " ", html)).strip()
 
 
 def normalize(c, payload):
@@ -113,9 +103,7 @@ def normalize(c, payload):
         desc = (
             item.get("descriptionPlain")
             or item.get("descriptionText")
-            or BeautifulSoup(item.get("content") or "", "html.parser").get_text(
-                " ", strip=True
-            )
+            or plain_text(item.get("content") or "")
         )
         roles.append(
             Role(
@@ -138,10 +126,16 @@ async def fetch_roles(c):
         "lever": f"https://api.lever.co/v0/postings/{slug}?mode=json",
         "ashby": f"https://api.ashbyhq.com/posting-api/job-board/{slug}",
     }[c.ats_type]
-    async with httpx.AsyncClient(timeout=8) as client:
+
+    async def read(client):
         response = await client.get(url)
         response.raise_for_status()
-        return await asyncio.to_thread(normalize, c, response.json())
+        return await asyncio.to_thread(lambda: normalize(c, response.json()))
+
+    if getattr(c, "client", None):
+        return await read(c.client)
+    async with httpx.AsyncClient(timeout=8) as client:
+        return await read(client)
 
 
 def example(c, source):
@@ -218,5 +212,5 @@ def imported(c, role):
         currency=None,
         period=None,
         tech_stack=[x for x in SKILLS if contains(desc, x)],
-        visa_mentioned=bool(re.search("sponsor|visa", desc, re.I)),
+        visa_mentioned=bool(re.search("sponsor|visa", desc, re.IGNORECASE)),
     )

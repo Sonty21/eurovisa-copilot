@@ -1,3 +1,4 @@
+import { Badges } from "./Signals";
 import { LiquidButton } from "./Motion";
 import { spotlight } from "../lib/motion";
 import { Count, Meter } from "./Motion";
@@ -330,6 +331,9 @@ export function Radar({
                   </span>
                 </div>
                 <h2>{r.title}</h2>
+                {r.signals && (
+                  <Badges signals={r.signals} country={r.country} />
+                )}
                 <p className="text-slate-500">
                   {r.country === "UK" ? "🇬🇧" : "🇳🇱"} {r.location}
                 </p>

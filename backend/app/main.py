@@ -4,22 +4,24 @@ import json
 import os
 import secrets
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session
 
+from . import chat, discovery, radar
 from . import pipeline as pipe
-from . import radar
 from .agents import SAMPLE, execute, graph, steps
 from .fetch import fetch
 from .models import ROOT, Base, Create, Job, Move, Run, WatchlistCompany, now
 from .pay import Scenario, simulate
 from .prep import prepare
+from .provider import generate
 from .register import replace
 
 engine = create_engine(
@@ -30,84 +32,88 @@ portfolio = os.getenv("PORTFOLIO_MODE", "false").lower() == "true"
 active = set()
 seeds = [
     (
-        "Backend Engineer at Monzo\nLondon UK £72,000–£95,000 annually. Python Go AWS PostgreSQL. Visa sponsorship available.",
-        "Visa Verified",
-    ),
-    (
-        "Platform Engineer at Adyen\nAmsterdam NL €6,500–€8,000 monthly. Kubernetes Terraform AWS Docker Java.",
-        "Interviewing",
-    ),
-    (
-        "Frontend Engineer at Northbank Labs\nManchester UK £48,000–£60,000 annually. React TypeScript JavaScript.",
+        "Data Analyst at Adyen\nAmsterdam NL €6,400–€7,200 monthly. SQL Python Tableau Snowflake. Visa sponsorship available.",
         "Discovered",
     ),
     (
-        "Data Engineer at Booking.com\nAmsterdam NL €82,000–€99,000 annually. Python SQL Spark Kafka.",
+        "ML Engineer at Monzo\nLondon UK £90,000–£115,000 annually. Python PyTorch AWS Docker Kubernetes. Skilled Worker sponsorship.",
+        "Visa Verified",
+    ),
+    (
+        "Analytics Engineer at Booking.com\nAmsterdam NL €82,000–€98,000 annually. SQL dbt Python Airflow. Visa sponsorship available.",
         "Applied",
     ),
     (
-        "Cloud Engineer at Wise\nLondon UK £80,000 annually. Docker AWS Terraform Python.",
-        "Offer",
+        "Product Analyst at Revolut\nLondon UK £68,000–£85,000 annually. SQL Tableau Python Pandas. Skilled Worker sponsorship.",
+        "Interviewing",
     ),
     (
-        "Software Engineer at TomTom\nEindhoven NL €5,300 monthly. Java Kotlin Python Docker.",
-        "Rejected",
-    ),
-    (
-        "Full Stack Engineer at Deliveroo\nLondon UK £70,000 annually. React TypeScript Node.js Redis.",
-        "Rejected",
-    ),
-    (
-        "Payments Engineer at Mollie\nAmsterdam NL €6,900 monthly. Java Kafka PostgreSQL.",
-        "Rejected",
+        "Data Scientist at Deliveroo\nLondon UK £82,000–£105,000 annually. Python Spark SQL BigQuery. Visa sponsorship available.",
+        "Discovered",
     ),
 ]
+
+
+def insert_samples(db, demo):
+    for description, stage, results, trace in app.state.templates:
+        job = Job(
+            description=description,
+            stage=stage,
+            sample=True,
+            stage_updated_at=pipe.aged(stage),
+            reached=pipe.levels.get(stage, 0),
+            demo=demo,
+            results={**results, "sample_resume": True},
+            trace=trace,
+        )
+        db.add(job)
+        if portfolio:
+            db.flush()
+            db.connection().exec_driver_sql(
+                "INSERT INTO boards VALUES (?,?)", (db.info["token"], job.id)
+            )
 
 
 @asynccontextmanager
 async def lifespan(app):
     Base.metadata.create_all(engine)
     pipe.migrate(engine, seeds)
-    if portfolio:
-        with engine.begin() as conn:
-            conn.exec_driver_sql(
-                "CREATE TABLE IF NOT EXISTS boards(token TEXT, job INTEGER UNIQUE, PRIMARY KEY(token,job))"
-            )
-
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE TABLE IF NOT EXISTS boards(token TEXT, job INTEGER UNIQUE, PRIMARY KEY(token,job))"
+        )
+        conn.exec_driver_sql(
+            "CREATE TABLE IF NOT EXISTS initialized(owner TEXT PRIMARY KEY)"
+        )
     app.state.templates = []
-    with Session(engine) as db:
-        existing = set(db.scalars(select(Job.description).where(Job.demo)))
-        for description, stage in seeds:
-            if not portfolio and description in existing:
-                continue
-            state = await graph.ainvoke(
-                dict(
-                    description=description,
-                    demo=True,
-                    resume=SAMPLE,
-                    under_30=False,
-                    registry=engine,
-                )
-            )
-            template = Job(
+    for description, stage in seeds:
+        state = await graph.ainvoke(
+            dict(
                 description=description,
-                stage=stage,
-                stage_updated_at=pipe.aged(stage),
-                rejection_reason=pipe.reasons.get(state["scout"]["company"])
-                if stage == "Rejected"
-                else None,
-                reached=pipe.levels.get(
-                    stage, 2 if "Mollie" in description else int(stage == "Rejected")
-                ),
                 demo=True,
-                results={k: state[k] for k in steps},
-                trace=[dict(agent=k, status="completed") for k in steps],
+                resume=SAMPLE,
+                under_30=False,
+                registry=engine,
             )
-            if portfolio:
-                app.state.templates.append(template)
-            else:
-                db.add(template)
-        db.commit()
+        )
+        app.state.templates.append(
+            (
+                description,
+                stage,
+                {k: state[k] for k in steps},
+                [dict(agent=k, status="completed") for k in steps],
+            )
+        )
+    if not portfolio:
+        with Session(engine) as db:
+            if (
+                db.connection()
+                .exec_driver_sql("INSERT OR IGNORE INTO initialized VALUES ('local')")
+                .rowcount
+                and db.scalar(select(Job.id).limit(1)) is None
+            ):
+                insert_samples(db, mode(None))
+            db.commit()
     yield
     engine.dispose()
 
@@ -158,7 +164,13 @@ def lookup(db, id):
 
 @app.get("/api/config")
 def config():
-    return dict(default_demo=mode(None), live_available=not mode(None))
+    return dict(
+        default_demo=mode(None),
+        live_available=not mode(None),
+        provider="DeepSeek"
+        if "deepseek" in os.getenv("OPENAI_BASE_URL", "").lower()
+        else "OpenAI",
+    )
 
 
 @app.get("/api/jobs")
@@ -166,41 +178,113 @@ def jobs(demo: bool | None = None, db: Session = Depends(session)):
     query = select(Job).where(Job.demo == mode(demo))
     if portfolio:
         token = db.info["token"]
-        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        conn = db.connection()
+        if (
+            conn.exec_driver_sql(
+                "INSERT OR IGNORE INTO initialized VALUES (?)", (token,)
+            ).rowcount
+            and not conn.exec_driver_sql(
+                "SELECT 1 FROM boards WHERE token=? LIMIT 1", (token,)
+            ).first()
+        ):
+            insert_samples(db, True)
         ids = [
             r[0]
-            for r in db.connection().exec_driver_sql(
+            for r in conn.exec_driver_sql(
                 "SELECT job FROM boards WHERE token=?", (token,)
             )
         ]
-        existing = set(db.scalars(select(Job.description).where(Job.id.in_(ids))))
-        for template in app.state.templates:
-            if template.description in existing:
-                continue
-            clone = Job(
-                description=template.description,
-                demo=True,
-                stage=template.stage,
-                stage_updated_at=pipe.aged(template.stage),
-                reached=template.reached,
-                rejection_reason=template.rejection_reason,
-                results=template.results,
-                trace=template.trace,
-            )
-            db.add(clone)
-            db.flush()
-            ids.append(clone.id)
-            db.connection().exec_driver_sql(
-                "INSERT INTO boards VALUES (?,?)", (token, clone.id)
-            )
         db.commit()
         query = query.where(Job.id.in_(ids))
-    return [pipe.view(j) for j in db.scalars(query.order_by(Job.id.desc()))]
+    return [view(j) for j in db.scalars(query.order_by(Job.id.desc()))]
+
+
+def view(job):
+    data = pipe.view(job)
+    scout = job.results["scout"]
+    data["signals"] = discovery.badges(
+        engine, scout["company"], scout["country"], job.description
+    )
+    return data
+
+
+@app.post("/api/cv-profile")
+async def profile(body: Run, demo: bool | None = None, db: Session = Depends(session)):
+    if not body.resume:
+        raise HTTPException(422, "Resume required")
+    if not mode(demo):
+        try:
+            parsed = await generate(
+                discovery.Profile,
+                "Extract up to five suitable job titles, up to 60 evidenced core skills and seniority. Use short search terms, no personal identifiers.",
+                {"resume": body.resume},
+            )
+            return dict(profile=parsed, method="AI")
+        except Exception:
+            return dict(
+                profile=discovery.local_profile(body.resume), method="Local fallback"
+            )
+    return dict(profile=discovery.local_profile(body.resume), method="Local demo")
+
+
+@app.get("/api/jobs/live-search")
+async def search_get(
+    q: str = Query("", max_length=150),
+    country: Literal["UK", "NL", "All"] = "All",
+    refresh: bool = False,
+    db: Session = Depends(session),
+):
+    return await live_search(None, q, country, refresh, db)
+
+
+@app.post("/api/jobs/live-search")
+async def live_search(
+    profile: discovery.Profile | None = None,
+    q: str = Query("", max_length=150),
+    country: Literal["UK", "NL", "All"] = "All",
+    refresh: bool = False,
+    db: Session = Depends(session),
+):
+    boards = [(c.ats_type, c.board_slug, c.name) for c in watch(db)]
+    db.commit()
+    term = q.strip() or (
+        profile.titles[0][:120]
+        if profile and profile.titles
+        else profile.skills[0][:80]
+        if profile and profile.skills
+        else ""
+    )
+    batches = await discovery.collect(term, country, boards, refresh)
+    return await run_in_threadpool(discovery.rank, engine, batches, q, country, profile)
+
+
+@app.post("/api/jobs/live-import", status_code=201)
+def import_live(
+    body: discovery.Vacancy, demo: bool | None = None, db: Session = Depends(session)
+):
+    if (
+        not body.url
+        or not radar.safe_url(body.url)
+        or radar.country_of(body.location) != body.country
+    ):
+        raise HTTPException(422, "Invalid posting URL or location")
+    description, scout = radar.imported(SimpleNamespace(name=body.company), body)
+    return save(
+        db,
+        Job(
+            demo=mode(demo),
+            description=description,
+            url=body.url,
+            stage="Discovered",
+            results={"scout": scout.model_dump(), "ats_source": "live"},
+            trace=[],
+        ),
+    )
 
 
 @app.get("/api/jobs/{id}")
 def detail(id: int, db: Session = Depends(session)):
-    return pipe.view(lookup(db, id))
+    return view(lookup(db, id))
 
 
 @app.post("/api/jobs", status_code=201)
@@ -235,7 +319,7 @@ def save(db, job):
             "INSERT INTO boards VALUES (?,?)", (db.info["token"], job.id)
         )
     db.commit()
-    return pipe.view(job)
+    return view(job)
 
 
 @app.patch("/api/jobs/{id}/move")
@@ -255,7 +339,7 @@ def move(id: int, body: Move, db: Session = Depends(session)):
         ),
     )
     db.commit()
-    return pipe.view(job)
+    return view(job)
 
 
 def event(name, data):
@@ -277,6 +361,8 @@ async def run(id: int, body: Run = Run(), db: Session = Depends(session)):
             delay=job.demo,
             registry=engine,
         )
+        if source:
+            state["scout"] = job.results["scout"]
     if id in active:
         raise HTTPException(409, "Already running")
     active.add(id)
@@ -284,6 +370,8 @@ async def run(id: int, body: Run = Run(), db: Session = Depends(session)):
     async def stream():
         trace = []
         results = {"ats_source": source} if source else {}
+
+        results["sample_resume"] = not bool(body.resume)
 
         def persist(**fields):
             with engine.begin() as conn:
@@ -378,7 +466,7 @@ def mark(id: int, db: Session = Depends(session)):
     job = lookup(db, id)
     job.last_followed_up_at = now()
     db.commit()
-    return pipe.view(job)
+    return view(job)
 
 
 @app.get("/api/analytics")
@@ -441,12 +529,25 @@ async def sync_watch(
     rows = watch(db) if body.company_id is None else [company(db, body.company_id)]
     roles = await radar.sync(rows, mode(demo))
     db.commit()
-    return roles
+    names = {c.id: c.name for c in rows}
+    return [
+        dict(
+            **r.model_dump(),
+            signals=discovery.badges(
+                engine, names[r.company_id], r.country, r.description
+            ),
+        )
+        for r in roles
+    ]
+
+
+class RadarImport(radar.Role):
+    signals: dict | None = None
 
 
 @app.post("/api/watchlist/import-job", status_code=201)
 def import_watch(
-    body: radar.Role, demo: bool | None = None, db: Session = Depends(session)
+    body: RadarImport, demo: bool | None = None, db: Session = Depends(session)
 ):
     c = company(db, body.company_id)
     if body.url and not radar.safe_url(body.url):
@@ -463,3 +564,52 @@ def import_watch(
             trace=[],
         ),
     )
+
+
+@app.post("/api/samples/{action}")
+def samples(
+    action: Literal["clear", "reset"],
+    demo: bool | None = None,
+    db: Session = Depends(session),
+):
+    ids = [j["id"] for j in jobs(demo, db) if j["sample"]]
+    if active.intersection(ids):
+        raise HTTPException(409, "Wait for sample runs to finish")
+    for id in ids:
+        db.delete(lookup(db, id))
+        if portfolio:
+            db.connection().exec_driver_sql(
+                "DELETE FROM boards WHERE token=? AND job=?", (owner(db), id)
+            )
+    db.flush()
+    if action == "reset":
+        insert_samples(db, mode(demo))
+    db.commit()
+    return jobs(demo, db)
+
+
+@app.post("/api/copilot")
+async def copilot(
+    body: chat.Chat, demo: bool | None = None, db: Session = Depends(session)
+):
+    selected = mode(demo)
+    job = lookup(db, body.job_id) if body.job_id is not None else None
+    if job and job.demo != selected:
+        raise HTTPException(404, "Select a job from the active board")
+    try:
+        return await chat.reply(body, job, selected)
+    except Exception as exc:
+        raise HTTPException(
+            502, "Copilot could not answer. Check provider settings and retry."
+        ) from exc
+
+
+@app.get("/api/watchlist/{id}/openings")
+async def openings(id: int, db: Session = Depends(session)):
+    c = company(db, id)
+    try:
+        return await asyncio.wait_for(radar.fetch_roles(c), 15)
+    except Exception as exc:
+        raise HTTPException(
+            502, "This hiring board is temporarily unavailable."
+        ) from exc

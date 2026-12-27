@@ -1,3 +1,5 @@
+import { Badges } from "./Signals";
+import { DownloadPDF } from "./Documents";
 import { LiquidButton } from "./Motion";
 import { AnimatePresence, motion } from "framer-motion";
 import { Indicator, NeuralPipeline } from "./Motion";
@@ -10,11 +12,13 @@ import { api, Job, Stage, stages, Step } from "../lib/api";
 import { Brand, salary } from "./Board";
 import { Popup, message } from "./Popup";
 export function Add({
+  master,
   demo,
   stage,
   close,
   save,
 }: {
+  master: string;
   demo: boolean;
   stage: Stage;
   close: () => void;
@@ -87,6 +91,7 @@ export function Add({
           Base resume {demo || !run ? "(optional)" : ""}
           <textarea
             name="resume"
+            defaultValue={master}
             required={!demo && run}
             maxLength={25000}
             rows={4}
@@ -106,7 +111,10 @@ export function Add({
           Open and run Copilot immediately
         </label>
         {!demo && (
-          <p>Live analysis sends the job and any resume used to OpenAI.</p>
+          <p>
+            Live analysis sends the job and any resume used to the configured AI
+            provider.
+          </p>
         )}
         {error && <p role="alert">{error}</p>}
         <LiquidButton className="primary" disabled={busy}>
@@ -170,6 +178,11 @@ function Results({
           transition={{ duration: 0.16, ease: EASE_APPLE }}
           className="results"
         >
+          {(tab === 2 || tab === 3) && job.results.sample_resume && (
+            <p className="pill amber">
+              Sample CV · rerun with your CV before applying
+            </p>
+          )}
           {tab === 5 && <Pay job={job} young={young} />}
           {tab === 6 && <Prep job={job} resume={resume} />}
           {tab > 0 &&
@@ -179,6 +192,12 @@ function Results({
           {tab === 0 && (
             <>
               <h3>{v?.sponsor_status ?? "Awaiting visa check"}</h3>
+              <Badges signals={job.signals} country={s.country} />
+              {job.signals.quote && (
+                <blockquote className="my-3 text-sm text-slate-300">
+                  “{job.signals.quote}”
+                </blockquote>
+              )}
               {v && (
                 <>
                   <p>
@@ -240,6 +259,7 @@ function Results({
           )}
           {tab === 3 && l && (
             <>
+              <DownloadPDF job={job} letter />
               <LiquidButton
                 className="secondary mb-4"
                 onClick={async () => {

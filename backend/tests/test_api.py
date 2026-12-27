@@ -17,7 +17,7 @@ def client(tmp_path, monkeypatch):
 
 
 def test_workflow(client):
-    assert len(client.get("/api/jobs").json()) == 8
+    assert len(client.get("/api/jobs").json()) == 5
     job = client.post(
         "/api/jobs",
         json={
@@ -86,9 +86,10 @@ def test_audit():
 
 
 def test_live(client, monkeypatch):
+    import json
     from types import SimpleNamespace
 
-    from app import agents
+    from app import provider
 
     calls = []
 
@@ -102,7 +103,14 @@ def test_live(client, monkeypatch):
         async def __aexit__(self, *args):
             pass
 
-        async def parse(self, *, model, messages, response_format):
+        async def create(self, *, model, messages, response_format):
+            assert response_format == {"type": "json_object"}
+            from app.agents import steps
+
+            title = json.loads(
+                messages[0]["content"].split("JSON schema, no Markdown: ")[1]
+            )["title"]
+            response_format = next(t for t, _ in steps.values() if t.__name__ == title)
             calls.append(response_format.__name__)
             values = {
                 "Scout": parse(
@@ -119,11 +127,15 @@ def test_live(client, monkeypatch):
             }
             result = response_format(**values[response_format.__name__])
             return SimpleNamespace(
-                choices=[SimpleNamespace(message=SimpleNamespace(parsed=result))]
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(content=result.model_dump_json())
+                    )
+                ]
             )
 
     monkeypatch.setenv("OPENAI_API_KEY", "test-only")
-    monkeypatch.setattr(agents, "AsyncOpenAI", Fake)
+    monkeypatch.setattr(provider, "AsyncOpenAI", Fake)
     assert client.get("/api/jobs").json() == []
     job = client.post(
         "/api/jobs", json={"description": "Developer at Monzo\nUK £60k annually Python"}
@@ -208,10 +220,10 @@ def test_watch(client, monkeypatch):
 
 def test_stats(client):
     data = client.get("/api/analytics").json()
-    assert data["stages"]["Rejected"] == 3
-    assert [f["count"] for f in data["funnel"]] == [8, 6, 3, 1]
+    assert data["stages"]["Rejected"] == 0
+    assert [f["count"] for f in data["funnel"]] == [5, 2, 1, 0]
     assert data["funnel"][2]["rate"] == 50
-    assert sum(v[0]["count"] for v in data["countries"].values()) == 8
+    assert sum(v[0]["count"] for v in data["countries"].values()) == 5
     j = next(x for x in client.get("/api/jobs").json() if x["stage"] == "Interviewing")
     client.patch(
         f"/api/jobs/{j['id']}/move",
@@ -313,3 +325,101 @@ def test_live_extras(client, monkeypatch):
         == 200
     )
     assert len(client.post("/api/analytics/rejection-insights").json()["insights"]) == 3
+
+
+def test_samples(client):
+    samples = client.get("/api/jobs").json()
+    assert {s["stage"] for s in samples} == {
+        "Discovered",
+        "Visa Verified",
+        "Applied",
+        "Interviewing",
+    }
+    assert all(
+        j["sample"]
+        and j["results"]["visa"]["salary_threshold_met"]
+        and j["results"]["tailor"]["match_score"]
+        for j in samples
+    )
+    own = client.post(
+        "/api/jobs", json={"description": samples[0]["description"]}
+    ).json()
+    assert client.post("/api/samples/clear").json() == [own]
+    assert client.get("/api/jobs").json() == [own]
+    for _ in range(2):
+        result = client.post("/api/samples/reset").json()
+        assert len(result) == 6 and own in result
+
+
+def test_chat(client):
+    body = {"messages": [dict(role="user", content="Draft a LinkedIn DM")], "job_id": 1}
+    assert "Adyen" in client.post("/api/copilot", json=body).json()["answer"]
+    body["job_id"] = 999
+    assert client.post("/api/copilot", json=body).status_code == 404
+
+
+def test_deepseek(monkeypatch):
+    import httpx
+    from openai import BadRequestError
+    from types import SimpleNamespace
+    from app import provider
+    from app.chat import Answer
+
+    calls = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            assert kwargs["base_url"] == "https://api.deepseek.com"
+            self.chat = SimpleNamespace(completions=self)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def create(self, **kwargs):
+            assert kwargs["model"] == "deepseek-chat"
+            calls.append(kwargs.get("response_format"))
+            if len(calls) == 1:
+                raise BadRequestError(
+                    "Unsupported format",
+                    response=httpx.Response(
+                        400, request=httpx.Request("POST", "https://example.com")
+                    ),
+                    body=None,
+                )
+            content = "invalid" if len(calls) == 2 else '```json\n{"answer":"ok"}\n```'
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
+            )
+
+    monkeypatch.setattr(provider, "AsyncOpenAI", Client)
+    monkeypatch.setenv("OPENAI_MODEL", "deepseek-chat")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.deepseek.com")
+    assert asyncio.run(provider.generate(Answer, "test", {})).answer == "ok"
+    assert calls == [{"type": "json_object"}, None, None]
+
+
+def test_live_search_in_demo(client, monkeypatch):
+    from app import radar
+
+    async def mock(c):
+        return radar.normalize(
+            c,
+            {
+                "jobs": [
+                    {
+                        "title": "Data Analyst",
+                        "location": {"name": "London"},
+                        "absolute_url": "https://example.com/job",
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(radar, "fetch_roles", mock)
+    company = client.get("/api/watchlist").json()[0]
+    role = client.get(f"/api/watchlist/{company['id']}/openings").json()[0]
+    assert role["source"] == "live"
+    assert client.post("/api/watchlist/import-job?demo=true", json=role).json()["demo"]

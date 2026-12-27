@@ -76,7 +76,7 @@ def test_portfolio(tmp_path, monkeypatch):
         assert c.get("/api/jobs").status_code == 403
         c.headers["X-Board"] = "a" * 36
         jobs = c.get("/api/jobs").json()
-        assert len(jobs) == 8
+        assert len(jobs) == 5
         url = "/api/jobs/" + str(jobs[0]["id"])
         kit = c.post(url + "/prep", json={"resume": "Python APIs"}).json()
         assert len(kit["questions"]) == 5
@@ -90,4 +90,4 @@ def test_portfolio(tmp_path, monkeypatch):
         assert "event: done" in c.post(url + "/run-agents").text
         c.headers["X-Board"] = "b" * 36
         assert c.get(url).status_code == 404
-        assert len(c.get("/api/jobs").json()) == 8
+        assert len(c.get("/api/jobs").json()) == 5

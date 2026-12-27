@@ -1,3 +1,4 @@
+import { Badges } from "./Signals";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   SPRING_FLUID,
@@ -24,9 +25,6 @@ import {
   Trophy,
   CircleX,
   GripVertical,
-  ShieldCheck,
-  ShieldQuestion,
-  ShieldX,
   CircleCheck,
   TriangleAlert,
   Wallet,
@@ -102,13 +100,12 @@ function Card({
   const { setNodeRef, listeners, attributes, transform, isDragging } =
     useDraggable({ id: job.id });
   const { scout: s, visa: v, tailor: t } = job.results;
-  const status = v?.sponsor_status ?? "Unverified";
-  const [tone, Shield] =
-    status === "Verified Sponsor"
-      ? (["green", ShieldCheck] as const)
-      : status === "Not Listed"
-        ? (["red", ShieldX] as const)
-        : (["amber", ShieldQuestion] as const);
+  const tone =
+    job.signals.wording === "no"
+      ? "red"
+      : job.signals.licensed
+        ? "green"
+        : "amber";
   return (
     <motion.div
       layout={isDragging ? false : "position"}
@@ -163,6 +160,7 @@ function Card({
             {s.company}
             <GripVertical className="ml-auto text-slate-300" size={16} />
           </span>
+          {job.sample && <span className="sample-label">Sample</span>}
           {job.results.ats_source === "fallback" && (
             <span className="pill amber mt-2">Offline sample</span>
           )}
@@ -198,10 +196,7 @@ function Card({
                 />
               ))}
           </span>
-          <span className={"pill " + tone}>
-            <Shield size={14} />
-            {status}
-          </span>
+          <Badges signals={job.signals} country={s.country} />{" "}
           <span className="mt-4 pt-3 border-t border-slate-100 flex gap-2 items-center text-blue-700 font-semibold text-xs">
             <Sparkles size={15} />
             {t ? t.match_score + "% match" : "Run to score"}

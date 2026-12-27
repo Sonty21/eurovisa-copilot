@@ -109,6 +109,7 @@ class Job(Base):
     url: Mapped[str | None]
     results: Mapped[dict] = mapped_column(JSON)
     trace: Mapped[list] = mapped_column(JSON)
+    sample: Mapped[bool] = mapped_column(default=False)
     stage_updated_at: Mapped[datetime] = mapped_column(default=now)
     last_followed_up_at: Mapped[datetime | None]
     rejection_reason: Mapped[str | None]
