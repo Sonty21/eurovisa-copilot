@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: eurovisa-api
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/config
+    disk:
+      name: career-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: PORTFOLIO_MODE
+        value: "true"
+      - key: DATABASE_URL
+        value: sqlite:////data/career.db
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: ADMIN_TOKEN
+        generateValue: true

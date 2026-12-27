@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 650 130" fill="none" stroke="#94b6ee" stroke-linejoin="round">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#c5dbff"/><stop offset="1" stop-color="#f7f9fd"/></linearGradient>
+<g id="house" fill="#e1edff"><path d="M0 111V73h5v-6h5v-6h9v6h5v6h5v38"/><path stroke-width="3" d="M7 80v7m7-7v7m7-7v7M7 93v7m7-7v7m7-7v7M14 68v5"/></g>
+<g id="spire" fill="#d7e7ff"><path d="M0 111V65l4-12 4 12v46M4 53v-5m-4 21h8M4 74v27"/></g>
+<g id="arm"><path d="M0 0L33 33M6 6l6-6 22 22-6 6" fill="#dbebff"/><path d="M10 10l6-6m-2 10 6-6m-2 10 6-6m-2 10 6-6m-2 10 6-6"/></g>
+</defs>
+<path fill="url(#sky)" opacity=".5" stroke="none" d="M8 111V94h32V73h12v15h23V62h32v23h45V70h20v-8h29v23h37V55l15-10v44h18v-9h28V69h20v13h35v-9h12v15h32V66h25v18h30V54h13v13h40v16h52V67h24v20h46v24Z"/>
+<g transform="translate(107 76)"><circle r="33"/><circle r="30"/><circle r="32" stroke-width="4" stroke-dasharray="2 8.05"/><path d="M0-30V0L-21-21M-30 0H30M-21 21L21-21M21 21L0 0 11 35H-11L0 0" fill="#dfecff"/></g>
+<path fill="#deebff" d="M122 111V90h18V78h52V68h18v43"/>
+<use href="#spire" x="137"/><use href="#spire" x="187"/><use href="#spire" x="208"/>
+<path stroke-width="3" stroke-dasharray="2 4" d="M147 88h39m-39 9h39m-39 9h39"/>
+<g fill="#e4efff"><path d="M152 111V48l5-11V25l5-18 5 18v12l5 11v63M152 48h20m-20 21h20m-15-32h10M162 7V1"/><circle cx="162" cy="58" r="8" fill="#fff"/><path d="M162 52v6l4 2m-9 15v34m5-34v34m5-34v34"/>
+<path d="M219 111l17-69 7 69m-7-69-3 69"/></g>
+<path stroke="#598ff1" stroke-width="1.5" stroke-dasharray="4 5" d="M201 44C238-4 322 13 308 41S264 18 336 25L390 31"/>
+<path fill="#5488ed" stroke="none" d="M383 30l17-2-10-16 6 1 16 16 14 3q10 5-1 6l-15-2-19 11-6-1 13-12-15-2-6-9 4 1z"/>
+<use href="#house" x="373" y="1"/><use href="#house" x="405" y="-6"/><use href="#house" x="438" y="2"/>
+<path fill="#dbeaff" d="M470 111V70l14-23 14 23v41M476 74h16m-16 6h16m-16 6h16m-16 6h16"/>
+<use href="#house" x="502"/><use href="#house" x="536" y="-12"/><use href="#house" x="569"/>
+<g transform="translate(548 52) rotate(14)"><use href="#arm"/><use href="#arm" transform="rotate(90)"/><use href="#arm" transform="rotate(180)"/><use href="#arm" transform="rotate(270)"/><circle r="4" fill="#abcaff"/></g>
+<path fill="#f7f9fd" d="M284 111v-5q73-28 148 0v5h-30q-12-23-26 0h-6q-14-27-28 0h-6q-14-21-26 0z"/>
+<path d="M33 111h580m-519 5h46m25 0h85m58 0h42m50 0h88m31 0h65M135 121h50m238 0h25m38 0h55"/>
+</svg>
