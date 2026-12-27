@@ -1,6 +1,6 @@
 # Deploy EuroVisa Career Copilot
 
-Render runs FastAPI and keeps SQLite on a persistent disk. Vercel hosts the Next.js frontend. The Blueprint provisions **a paid Starter service and a 1 GB paid disk** in Frankfurt. Review the price before applying. The two providers require separate account authorization and an exchange of production URLs. No OpenAI key is needed.
+Render runs FastAPI and keeps SQLite on a persistent disk. Vercel hosts the Next.js frontend. The Blueprint provisions **a paid Starter service and a 1 GB paid disk** in Frankfurt. Review the price before applying. The two providers require separate account authorization and an exchange of production URLs. No AI key is needed.
 
 ## 1. Publish your repository
 
@@ -38,7 +38,7 @@ git push -u origin main
 ## 4. Manage data and access
 
 - Portfolio mode forces demo-only execution even if an API key is present. Each browser gets a random board token in local storage. Treat it as a bearer credential. Clearing storage loses access. There is no account recovery or automatic deletion. Avoid real personal information in public demos. Anyone can create a board. Add gateway rate limits, request size limits, storage monitoring, retention and authentication before a large public rollout.
-- CORS controls browsers only. Keep PORTFOLIO_MODE=false for private installations behind authentication on a separate database. Only there, set OPENAI_API_KEY on the API and optionally OPENAI_MODEL. Live processing sends job and resume data to your configured AI provider. Never toggle a populated public database into single-user mode, which exposes all jobs.
+- CORS controls browsers only. Keep PORTFOLIO_MODE=false for private installations behind authentication on a separate database. Only there, configure provider keys on the API. Live processing sends job and resume data to your configured AI provider. Never toggle a populated public database into single-user mode, which exposes all jobs.
 - To import a register, open the header settings icon on your trusted HTTPS deployment, choose the country, select the CSV, and enter ADMIN_TOKEN from Render. The client does not persist the admin token. Rotate the token if exposed. See README.md for format and CLI instructions. Back up the database before replacing data. Re-run checks on older cards.
 - Maintain SQLite backups and monitor /data usage. A disk prevents horizontal scaling. Web service restarts can interrupt SSE. Rerun an interrupted job from its drawer.
 - To stop billing, remove the Vercel project and Render resources including the disk after saving any required backups.
@@ -55,17 +55,19 @@ docker run --rm -p 8000:8000 -e PORTFOLIO_MODE=true -v eurovisa-data:/data eurov
 Use the frontend instructions in README.md. A custom bind mount must be writable by UID 10001. For networks using an internal certificate authority pass `--secret id=ca,src=/path/to/trusted-ca-bundle.pem` to docker build. The certificate is mounted only during dependency installation.
 
 
-## Private OpenAI-compatible deployment
+## Private AI deployment
 
-Keep the public Blueprint in portfolio mode. For a separate access-controlled installation set PORTFOLIO_MODE=false and configure these variables on Render only. Choose an available model for your account.
+Keep the public Blueprint in portfolio mode. For a private deployment behind authentication set PORTFOLIO_MODE=false. In the Render backend service, open Environment and add one or more secrets. Save and redeploy. Never put secrets in NEXT_PUBLIC variables.
 
-| Variable | DeepSeek example | OpenAI example |
-| --- | --- | --- |
-| OPENAI_BASE_URL | https://api.deepseek.com | https://api.openai.com/v1 |
-| OPENAI_MODEL | deepseek-chat | gpt-4.1-mini |
-| OPENAI_API_KEY | DeepSeek secret key | OpenAI secret key |
+| Order | Secret | Endpoint | Model |
+| --- | --- | --- | --- |
+| 1 | GEMINI_API_KEY | https://generativelanguage.googleapis.com/v1beta/openai/ | gemini-2.5-flash |
+| 2 | DEEPSEEK_API_KEY | https://api.deepseek.com/v1 | deepseek-chat |
+| 3 | OPENAI_API_KEY | https://api.openai.com/v1 | gpt-4.1-mini |
 
-Redeploy the API after changing providers. Never put credentials in NEXT_PUBLIC variables. The client requests JSON object mode and validates locally against Pydantic schemas. A provider rejecting this parameter with HTTP 400 or 422 is retried without it. A malformed model reply triggers a bounded retry. Network failures, quota limits, invalid credentials or unsupported models can still stop a run. Check provider logs if this happens.
+Missing keys are skipped. With no keys, the service defaults to demo mode. GET /api/config reports the first configured provider. OPENAI_BASE_URL and OPENAI_MODEL apply only to the final compatibility client. If you previously used OPENAI_API_KEY for DeepSeek, move that secret to DEEPSEEK_API_KEY and clear the legacy overrides before adding an OpenAI key.
+
+Each model call starts with the first configured provider. Quota errors, HTTP 429, timeouts, network failures and server outages advance to the next configured provider. Each provider gets up to 18 seconds per call. The client requests JSON object mode, retries unsupported format parameters without the option and validates replies with Pydantic. Only configure providers authorized to receive your data, as a request may send the same CV, job or chat context to multiple providers. If all providers fail, live generation can still fail.
 
 ## Live discovery
 
@@ -73,7 +75,7 @@ The API fetches public listings even in portfolio mode. In Render, open the back
 
 | Feed | Server variables | Coverage |
 | --- | --- | --- |
-| Adzuna | ADZUNA_APP_ID and ADZUNA_APP_KEY | UK, NL |
+| Jina Reader | JINA_API_KEY (optional) | Public careers pages on rate limits |
 | Reed | REED_API_KEY | UK |
 | Jooble | JOOBLE_API_KEY | UK, NL |
 | JSearch via RapidAPI | RAPIDAPI_KEY with JSearch subscription | UK, NL |
@@ -82,3 +84,6 @@ The API fetches public listings even in portfolio mode. In Render, open the back
 The Stack endpoint returned an API-key requirement during verification. The client always tries this source and reports unavailable feeds. Use only a publisher-approved public jobs API key. Source coverage and quotas vary. Restrict access and rate-limit search and refresh at your gateway before enabling quota-based services for visitors. No credentials are needed for the other public feeds.
 
 After deployment, select Search Live Jobs, choose a country, run a search and inspect unavailable feeds. Use Refresh Live Jobs to bypass the ten-minute in-memory cache. Import current official registers before relying on company matches. The bundled data is illustrative.
+
+
+When a jobs API reports a rate limit or quota error, the backend tries Jina Reader. Direct boards use the employer’s public careers page. For aggregate feeds the fallback uses Monzo for the UK and Adyen for the Netherlands. These boards provide partial coverage. Only public careers URLs and the optional Reader token go to Jina. Reader results can contain only a title and location, so confirm sponsorship against the original posting. If the page is unavailable or contains no recognizable vacancies, the source is reported as unavailable. The Stack still requires a publisher key where anonymous access is denied.

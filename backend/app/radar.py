@@ -8,6 +8,7 @@ import httpx
 from pydantic import Field
 from sqlalchemy import select
 
+from . import reader
 from .agents import SKILLS, contains
 from .evidence import country_of
 from .models import Schema, Scout, Text, WatchlistCompany, now
@@ -129,6 +130,18 @@ async def fetch_roles(c):
 
     async def read(client):
         response = await client.get(url)
+        if reader.limited(response):
+            if getattr(c, "client", None):
+                raise httpx.HTTPStatusError(
+                    "Quota reached", request=response.request, response=response
+                )
+            rows = await reader.read(client, c.ats_type, slug, c.name)
+            if not rows:
+                raise ValueError("No public board results")
+            return [
+                Role(**{**{k: r[k] for k in Role.model_fields}, "company_id": c.id})
+                for r in rows
+            ]
         response.raise_for_status()
         return await asyncio.to_thread(lambda: normalize(c, response.json()))
 

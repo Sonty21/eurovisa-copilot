@@ -27,7 +27,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000 using that exact origin for CORS. The client defaults to http://localhost:8000. To change it, set NEXT_PUBLIC_API_URL in frontend/.env.local before starting or building. Use the API origin without /api. To enable live mode, export OPENAI_API_KEY only in terminal 1 before launching FastAPI. Use the header badge to switch between demo and live when a key is present.
+Open http://localhost:3000 using that exact origin for CORS. The client defaults to http://localhost:8000. To change it, set NEXT_PUBLIC_API_URL in frontend/.env.local before starting or building. Use the API origin without /api. To enable live mode, export GEMINI_API_KEY, DEEPSEEK_API_KEY or OPENAI_API_KEY only in terminal 1 before launching FastAPI. Use the header badge to switch between demo and live when a key is present.
 
 Drag jobs between columns, or select a stage inside the drawer. On touch screens hold briefly before dragging. Paste a description or a direct posting URL in Add Job. Clear the automatic run checkbox to save first. Job-specific overrides stay in page memory until reload. Derived reports persist. For Dutch jobs the automatic run uses the 30+ threshold. Select the under-30 checkbox in the drawer and rerun when applicable.
 
@@ -60,7 +60,7 @@ Creation runs Scout for immediate card data. POST run-agents streams all six ste
 
 ## Modes and limitations
 
-With OPENAI_API_KEY set on the server, live mode becomes the default. OPENAI_MODEL defaults to gpt-4.1-mini. The demo query flag on listing and demo field on creation select separate job sets. Runs inherit the job mode. Demo uses a sample résumé when omitted, keyword matching and extractive claim checks. Live runs require a résumé and send it to the configured provider for tailoring, writing and auditing. Company profiles use the posting as evidence. The database stores postings and generated materials that may contain personal details. Treat it as sensitive.
+With a provider key set on a private server, live mode becomes the default. Each AI request tries Gemini (gemini-2.5-flash), DeepSeek (deepseek-chat), then OpenAI (gpt-4.1-mini), skipping missing keys. Timeouts and quota failures trigger automatic fallback. Configure only providers you trust with the submitted data. See DEPLOYMENT.md for settings. The demo query flag on listing and demo field on creation select separate job sets. Runs inherit the job mode. Demo uses a sample résumé when omitted, keyword matching and extractive claim checks. Live runs require a résumé and send it to the configured provider for tailoring, writing and auditing. Company profiles use the posting as evidence. The database stores postings and generated materials that may contain personal details. Treat it as sensitive.
 
 Both modes use illustrative CSVs until a country register is imported. Verified Sponsor means a normalized company or brand match in the relevant file. Similarity of at least 75% without an exact match is Unverified. Not Listed only describes this limited sample. Check current official registers and the actual employing entity before relying on a result. Salary uses the minimum, defaults to age 30+, and returns false for unknown pay, unknown period or incompatible currency. The configured thresholds are screening assumptions, not legal advice.
 
@@ -93,7 +93,7 @@ Open **Relocation & Net Pay** and enter annual gross and monthly rent in the job
 
 ## Prep and export
 
-Use **Outreach & Prep** to generate three editable-by-copy drafts and five interview questions with coaching and resume excerpts. Demo uses templates and a sample resume if blank. Live mode uses the configured OpenAI model. No message is sent. Prep is transient and can be regenerated.
+Use **Outreach & Prep** to generate three editable-by-copy drafts and five interview questions with coaching and resume excerpts. Demo uses templates and a sample resume if blank. Live mode uses the configured AI provider. No message is sent. Prep is transient and can be regenerated.
 
 ## Home search, CV and chat
 

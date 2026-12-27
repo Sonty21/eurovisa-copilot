@@ -296,7 +296,7 @@ export default function Home() {
               }
               title={
                 !config?.live_available
-                  ? "Set OPENAI_API_KEY on the server to enable live mode"
+                  ? "Configure a Gemini, DeepSeek or OpenAI key on the server to enable live mode"
                   : "Switch mode"
               }
               onClick={toggle}

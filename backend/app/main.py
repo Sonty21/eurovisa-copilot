@@ -21,7 +21,7 @@ from .fetch import fetch
 from .models import ROOT, Base, Create, Job, Move, Run, WatchlistCompany, now
 from .pay import Scenario, simulate
 from .prep import prepare
-from .provider import generate
+from .provider import generate, providers
 from .register import replace
 
 engine = create_engine(
@@ -140,9 +140,12 @@ def session(x_board: str = Header(default="")):
 
 
 def mode(demo):
-    available = not portfolio and bool(os.getenv("OPENAI_API_KEY"))
+    available = not portfolio and any(providers())
     if demo is False and not available:
-        raise HTTPException(409, "Live mode requires OPENAI_API_KEY")
+        raise HTTPException(
+            409,
+            "Configure GEMINI_API_KEY, DEEPSEEK_API_KEY or OPENAI_API_KEY for live mode",
+        )
     return not available if demo is None else demo
 
 
@@ -167,9 +170,9 @@ def config():
     return dict(
         default_demo=mode(None),
         live_available=not mode(None),
-        provider="DeepSeek"
-        if "deepseek" in os.getenv("OPENAI_BASE_URL", "").lower()
-        else "OpenAI",
+        provider=next((p.name for p in providers()), "Demo")
+        if not portfolio
+        else "Demo",
     )
 
 

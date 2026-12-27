@@ -12,7 +12,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import Field
 
-from . import radar
+from . import radar, reader
 from .agents import SKILLS, contains, sponsor
 from .evidence import country_of, evidence
 from .models import Schema, Text
@@ -287,21 +287,6 @@ def feeds(term, country, boards):
     for code, nation in [("UK", "gb"), ("NL", "nl")]:
         if country not in ("All", code):
             continue
-        if env("ADZUNA_APP_ID") and env("ADZUNA_APP_KEY"):
-            yield (
-                "Adzuna",
-                f"https://api.adzuna.com/v1/api/jobs/{nation}/search/1",
-                dict(
-                    params=dict(
-                        app_id=env("ADZUNA_APP_ID"),
-                        app_key=env("ADZUNA_APP_KEY"),
-                        what=term,
-                        results_per_page=50,
-                    )
-                ),
-                "",
-                code,
-            )
         if code == "UK" and env("REED_API_KEY"):
             yield (
                 "Reed",
@@ -342,6 +327,32 @@ cache = OrderedDict()
 
 async def collect(term, country, boards, refresh):
     async with httpx.AsyncClient(timeout=8) as client:
+        pages = {}
+
+        async def fallback(provider, url, name, region):
+            if provider in reader.HOSTS:
+                slug = {"SmartRecruiters": name, "Workable": "starling-bank"}.get(
+                    provider, url
+                )
+                targets = [(provider, slug, name)]
+            else:
+                # Aggregators have no single employer page. Use public boards
+                # in the selected market without disclosing the original query.
+                targets = [
+                    ("greenhouse", slug, company)
+                    for code, slug, company in [
+                        ("UK", "monzo", "Monzo"),
+                        ("NL", "adyen", "Adyen"),
+                    ]
+                    if (region or country) in ("All", code)
+                ]
+            for target in targets:
+                if target not in pages:
+                    pages[target] = asyncio.create_task(reader.read(client, *target))
+            groups = await asyncio.gather(
+                *(pages[t] for t in targets), return_exceptions=True
+            )
+            return [r for group in groups if isinstance(group, list) for r in group]
 
         async def one(provider, url, opts, name, region):
             key = (
@@ -351,6 +362,7 @@ async def collect(term, country, boards, refresh):
                 region,
                 str(opts.get("params")),
                 str(opts.get("json")),
+                country if provider not in reader.HOSTS else "",
             )
             try:
                 if (
@@ -360,26 +372,42 @@ async def collect(term, country, boards, refresh):
                 ):
                     return cache[key][1], None
                 async with asyncio.timeout(13):
-                    if provider in ("greenhouse", "lever", "ashby"):
-                        roles = await radar.fetch_roles(
-                            SimpleNamespace(
-                                id=0, ats_type=provider, board_slug=url, client=client
+                    try:
+                        if provider in ("greenhouse", "lever", "ashby"):
+                            roles = await radar.fetch_roles(
+                                SimpleNamespace(
+                                    id=0,
+                                    ats_type=provider,
+                                    board_slug=url,
+                                    client=client,
+                                )
                             )
-                        )
-                        rows = [
-                            dict(**r.model_dump(), company=name, provider=provider)
-                            for r in roles
-                        ]
-                    else:
-                        response = await client.request(
-                            "POST" if "json" in opts else "GET", url, **opts
-                        )
-                        response.raise_for_status()
-                        rows = await asyncio.to_thread(
-                            lambda: list(
-                                unpack(provider, response.json(), name, region)
+                            rows = [
+                                dict(**r.model_dump(), company=name, provider=provider)
+                                for r in roles
+                            ]
+                        else:
+                            response = await client.request(
+                                "POST" if "json" in opts else "GET", url, **opts
                             )
-                        )
+                            if reader.limited(response):
+                                raise httpx.HTTPStatusError(
+                                    "Quota reached",
+                                    request=response.request,
+                                    response=response,
+                                )
+                            response.raise_for_status()
+                            rows = await asyncio.to_thread(
+                                lambda: list(
+                                    unpack(provider, response.json(), name, region)
+                                )
+                            )
+                    except httpx.HTTPStatusError as exc:
+                        if not reader.limited(exc.response):
+                            raise
+                        rows = await fallback(provider, url, name, region)
+                        if not rows:
+                            raise
                     cache[key] = (time.monotonic(), rows)
                     cache.move_to_end(key)
                     while len(cache) > 48:

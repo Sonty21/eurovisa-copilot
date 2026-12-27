@@ -395,6 +395,7 @@ def test_deepseek(monkeypatch):
             )
 
     monkeypatch.setattr(provider, "AsyncOpenAI", Client)
+    monkeypatch.setenv("OPENAI_API_KEY", "legacy-test")
     monkeypatch.setenv("OPENAI_MODEL", "deepseek-chat")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://api.deepseek.com")
     assert asyncio.run(provider.generate(Answer, "test", {})).answer == "ok"
